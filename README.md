@@ -1,16 +1,21 @@
-# zigbee-rrd
+# mqtt-rrd
 
-Zigbee2MQTT → RRD logger with a small read-only web interface.
+MQTT → RRD logger with a small read-only web interface.
 
-* `zigbee-rrd` subscribes to Zigbee2MQTT on an MQTT broker and stores every
-  numeric field of every device in its own RRD file
+* `mqtt-rrd` subscribes to one MQTT base topic (default `zigbee2mqtt`, `+`
+  levels allowed) and stores every numeric field of every JSON object message
+  `<topic>/<device>` in its own RRD file
   (`$RRD_DIR/[<site>/]<device>/<field>.rrd`, 1 min × 1 year + 1 h avg/min/max × 5 years).
-* `zigbee-rrd-web` serves a page with uPlot graphs plus a JSON API
+  The message shape is the Zigbee2MQTT one, but anything publishing a flat
+  JSON object per device is logged the same way.
+* `mqtt-rrd-web` serves a page with uPlot graphs plus a JSON API
   (`/api/sensors`, `/api/data`) over those files. It uses relative URLs, so it
-  also works behind a reverse proxy under a subpath (`/zigbee/`).
+  also works behind a reverse proxy under a subpath (`/mqtt/`).
 
 Both are configured from the environment (see the module docstrings in
-`src/zigbee_rrd/`); command-line options override it, `--help` lists them.
+`src/mqtt_rrd/`); command-line options override it, `--help` lists them.
+
+Until 2026-12 the project was called **zigbee-rrd**; see *Migration* below.
 
 ## Development
 
@@ -19,33 +24,51 @@ sudo apt install python3-rrdtool python3-paho-mqtt   # the rrdtool binding comes
 uv venv --system-site-packages --python /usr/bin/python3
 uv sync
 uv run pytest
-uv run zigbee-rrd-web --rrd-dir /path/to/rrd --port 8081
-uv build           # dist/zigbee_rrd-<version>-py3-none-any.whl
+uv run mqtt-rrd-web --rrd-dir /path/to/rrd --port 8081
+uv build           # dist/mqtt_rrd-<version>-py3-none-any.whl
 ```
+
+The PyPI `rrdtool` binding (0.1.16) no longer builds on Python ≥ 3.13, so it
+is not a declared dependency; it comes from `python3-rrdtool`.
 
 ## Deployment (Debian hosts gyarab and malina)
 
-The wheel is installed into a venv at `/opt/zigbee-rrd` created with
+The wheel is installed into a venv at `/opt/mqtt-rrd` created with
 `--system-site-packages`, so the dependencies come from apt
 (`python3-paho-mqtt`, `python3-rrdtool`) and nothing is downloaded from PyPI.
 
 ```shell
-deploy/deploy.sh gyarab          # or: malina; builds + copies to ~/zigbee-rrd-pkg/
+deploy/deploy.sh gyarab          # or: malina; builds + copies to ~/mqtt-rrd-pkg/
 ssh -p 44 10.13.0.1              # then on the host:
-sudo bash ~/zigbee-rrd-pkg/install.sh
+sudo bash ~/mqtt-rrd-pkg/install.sh
 ```
 
 Host settings are kept outside the package and `install.sh` never overwrites them:
 
 | file | content |
 |---|---|
-| `/etc/zigbee-rrd.env` (root:zigbee-rrd 640) | `MQTT_HOST`, `MQTT_USER`, `MQTT_PASSWORD`, `MQTT_TOPIC` (gyarab: `+/zigbee2mqtt`) |
-| `/etc/zigbee-rrd-web.env` | `LISTEN`, `PORT` (gyarab: `LISTEN=127.0.0.1` behind nginx) |
+| `/etc/mqtt-rrd.env` (root:mqtt-rrd 640) | `MQTT_HOST`, `MQTT_USER`, `MQTT_PASSWORD`, `MQTT_TOPIC` (gyarab: `+/zigbee2mqtt`) |
+| `/etc/mqtt-rrd-web.env` | `LISTEN`, `PORT` (gyarab: `LISTEN=127.0.0.1` behind nginx) |
 
-On gyarab nginx includes `deploy/nginx-zigbee.conf` as
-`/etc/nginx/snippets/zigbee-rrd.conf` (https://lanovi.ddns.net/zigbee/);
-`install.sh` only updates that snippet when it already exists.
+On gyarab nginx includes `deploy/nginx-mqtt-rrd.conf` as
+`/etc/nginx/snippets/mqtt-rrd.conf` (https://lanovi.ddns.net/mqtt/; the old
+`/zigbee/` URL redirects there). `install.sh` only updates that snippet when it
+already exists. `rollback.sh` removes the services; RRD data is never touched.
 
-`rollback.sh` goes back to the previous script install (backed up by the first
-`install.sh` run to `/root/zigbee-rrd-legacy-*.tgz`); `rollback.sh --remove`
-removes the services. RRD data is never touched.
+## Migration from zigbee-rrd
+
+Hosts that still run the old zigbee-rrd scripts: copy the package with
+`deploy/deploy.sh <host>`, then on the host
+
+```shell
+sudo bash ~/mqtt-rrd-pkg/migrate-from-zigbee-rrd.sh
+```
+
+It backs up everything it replaces to `/root/zigbee-rrd-before-mqtt-rrd-*.tgz`,
+stops the old services, renames the user/group (same uid/gid), moves
+`/var/lib/zigbee-rrd` → `/var/lib/mqtt-rrd` and `/etc/zigbee-rrd.env` →
+`/etc/mqtt-rrd.env`, takes LISTEN/PORT from the old web unit into
+`/etc/mqtt-rrd-web.env`, removes the old program and units, switches nginx to
+the new snippet (`/zigbee/` → `/mqtt/`, with a redirect from the old URL) and
+runs `install.sh`. `undo-migrate.sh` puts the old zigbee-rrd back from that
+backup (the data collected meanwhile is kept).

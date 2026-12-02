@@ -7,7 +7,7 @@ from http.server import ThreadingHTTPServer
 import pytest
 import rrdtool
 
-from zigbee_rrd import web
+from mqtt_rrd import web
 
 
 def make_rrd(path, value, hours=3):

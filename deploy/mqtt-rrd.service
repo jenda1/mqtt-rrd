@@ -1,5 +1,5 @@
 [Unit]
-Description=Zigbee2MQTT to RRD logger
+Description=MQTT to RRD logger (mqtt-rrd)
 # On gyarab the broker listens on 10.13.0.1, which exists only once wg0 is up;
 # ordering after a unit that does not exist (malina) is harmless.
 After=network-online.target wg-quick@wg0.service mosquitto.service
@@ -7,14 +7,14 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=zigbee-rrd
-Group=zigbee-rrd
-EnvironmentFile=/etc/zigbee-rrd.env
+User=mqtt-rrd
+Group=mqtt-rrd
+EnvironmentFile=/etc/mqtt-rrd.env
 Environment=PYTHONUNBUFFERED=1
-ExecStart=/opt/zigbee-rrd/bin/zigbee-rrd
+ExecStart=/opt/mqtt-rrd/bin/mqtt-rrd
 Restart=on-failure
 RestartSec=10
-StateDirectory=zigbee-rrd
+StateDirectory=mqtt-rrd
 StateDirectoryMode=0755
 UMask=0022
 

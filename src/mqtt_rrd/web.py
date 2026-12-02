@@ -1,7 +1,7 @@
-"""Web interface for the Zigbee2MQTT -> RRD logger (zigbee-rrd).
+"""Web interface for the MQTT -> RRD logger (mqtt-rrd).
 
 Read-only. Serves one HTML page plus a small JSON API over the RRD files
-written by zigbee-rrd ($RRD_DIR/<device>/<field>.rrd, DS "value"). A device
+written by mqtt-rrd ($RRD_DIR/<device>/<field>.rrd, DS "value"). A device
 may sit deeper, e.g. $RRD_DIR/<site>/<device>/<field>.rrd; it is then named
 "<site>/<device>":
 
@@ -18,7 +18,7 @@ reduced from the 1-minute AVERAGE archive; otherwise the hourly AVERAGE,
 MIN and MAX archives are used, so long ranges show true extremes.
 
 Config via environment (command-line options override it):
-    RRD_DIR (/var/lib/zigbee-rrd), LISTEN (0.0.0.0), PORT (8081),
+    RRD_DIR (/var/lib/mqtt-rrd), LISTEN (0.0.0.0), PORT (8081),
     UPLOT_DIR (the package's own static/ directory)
 """
 
@@ -39,13 +39,13 @@ import rrdtool
 
 from . import __version__
 
-RRD_DIR = os.environ.get("RRD_DIR", "/var/lib/zigbee-rrd")
+RRD_DIR = os.environ.get("RRD_DIR", "/var/lib/mqtt-rrd")
 LISTEN = os.environ.get("LISTEN", "0.0.0.0")
 PORT = int(os.environ.get("PORT", "8081"))
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 UPLOT_DIR = os.environ.get("UPLOT_DIR") or STATIC_DIR
 
-# Names as produced by zigbee-rrd's safe_name(); also keeps ':' (an rrdtool
+# Names as produced by mqtt-rrd's safe_name(); also keeps ':' (an rrdtool
 # argument separator) and path tricks out of DEF strings.
 NAME_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]*$")
 HOURLY_FROM = 365 * 86400   # the 1-minute archive keeps one year
@@ -55,7 +55,7 @@ STATIC = {
     "uPlot.min.css": "text/css; charset=utf-8",
 }
 
-log = logging.getLogger("zigbee-rrd-web")
+log = logging.getLogger("mqtt-rrd-web")
 # librrd keeps some global state; one call at a time is plenty here.
 rrd_lock = threading.Lock()
 
@@ -153,7 +153,7 @@ def data(field, start, end, points):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "zigbee-rrd-web"
+    server_version = "mqtt-rrd-web"
 
     def log_message(self, fmt, *args):  # journald already timestamps
         log.debug("%s %s", self.address_string(), fmt % args)
@@ -232,8 +232,8 @@ class Handler(BaseHTTPRequestHandler):
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(
-        prog="zigbee-rrd-web",
-        description="Web graphs over the RRD files written by zigbee-rrd. "
+        prog="mqtt-rrd-web",
+        description="Web graphs over the RRD files written by mqtt-rrd. "
                     "Defaults come from the environment.")
     p.add_argument("--listen", default=LISTEN, help="(default: %(default)s)")
     p.add_argument("--port", type=int, default=PORT, help="(default: %(default)s)")

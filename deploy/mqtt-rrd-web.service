@@ -1,16 +1,16 @@
 [Unit]
-Description=Web interface for the Zigbee RRD data
-After=network-online.target zigbee-rrd.service
+Description=Web interface for the MQTT RRD data (mqtt-rrd-web)
+After=network-online.target mqtt-rrd.service
 Wants=network-online.target
 
 [Service]
 Type=simple
 DynamicUser=yes
 Environment=PYTHONUNBUFFERED=1
-Environment=RRD_DIR=/var/lib/zigbee-rrd
+Environment=RRD_DIR=/var/lib/mqtt-rrd
 # LISTEN / PORT per host (gyarab: LISTEN=127.0.0.1 behind nginx)
-EnvironmentFile=-/etc/zigbee-rrd-web.env
-ExecStart=/opt/zigbee-rrd/bin/zigbee-rrd-web
+EnvironmentFile=-/etc/mqtt-rrd-web.env
+ExecStart=/opt/mqtt-rrd/bin/mqtt-rrd-web
 Restart=on-failure
 RestartSec=5
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Zigbee senzory</title>
+<title>Senzory</title>
 <link rel="stylesheet" href="static/uPlot.min.css">
 <style>
 :root {
@@ -70,7 +70,7 @@ details summary { cursor: pointer; color: var(--text-2); font-weight: 600; margi
 </head>
 <body>
 <header><div class="bar">
-  <h1>Zigbee senzory</h1>
+  <h1>Senzory</h1>
   <div class="ranges" id="ranges"></div>
   <label class="tool"><input type="checkbox" id="minmax" checked> min/max</label>
   <span class="status" id="status">Načítám…</span>
@@ -97,7 +97,7 @@ const FIELDS = {
   battery: ["Baterie", "%", 0, "diag"], linkquality: ["Signál (LQI)", "", 0, "diag"],
 };
 const BINARY = new Set(["state", "contact", "occupancy", "water_leak", "tamper"]);
-const STALE = 7200;  // = zigbee-rrd HOLD_SECONDS
+const STALE = 7200;  // = mqtt-rrd HOLD_SECONDS
 const RANGES = [["6h", 6*3600], ["24h", 86400], ["7d", 7*86400], ["30d", 30*86400],
                 ["1r", 365*86400], ["5r", 5*365*86400]];
 const DAY = 86400;

@@ -3,7 +3,7 @@ import types
 
 import rrdtool
 
-from zigbee_rrd import logger
+from mqtt_rrd import logger
 
 
 def msg(topic, payload):

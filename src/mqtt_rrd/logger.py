@@ -1,7 +1,9 @@
-"""Zigbee2MQTT -> RRD logger.
+"""MQTT -> RRD logger (mqtt-rrd).
 
-Subscribes to zigbee2mqtt/# on the local Mosquitto and stores every numeric
-field of every device message in its own RRD file:
+Subscribes to <MQTT_TOPIC>/# (default zigbee2mqtt/#) and stores every numeric
+field of every JSON object message in its own RRD file. Messages follow the
+Zigbee2MQTT convention, <topic>/<device> with a flat JSON object, so anything
+that publishes the same shape is logged too:
 
     $RRD_DIR/<device>/<field>.rrd      (one DS called "value", GAUGE)
 
@@ -9,7 +11,7 @@ MQTT_TOPIC may contain "+" levels, e.g. "+/zigbee2mqtt" on a master broker
 that bridges several sites (malina/zigbee2mqtt/...). The levels matched by
 "+" become leading directories: $RRD_DIR/<site>/<device>/<field>.rrd.
 
-Zigbee sensors report irregularly (on change, or roughly hourly), so the last
+Sensors (e.g. Zigbee) report irregularly (on change, or roughly hourly), so the last
 value of each field is held and written again every minute ("sample and
 hold"). Holding stops after HOLD_SECONDS without a new message, so a dead or
 unplugged sensor shows up as a gap instead of a flat line forever.
@@ -25,7 +27,7 @@ About 5.3 MB per file, preallocated, it never grows.
 Config via environment (command-line options override all but the password):
     MQTT_HOST (localhost), MQTT_PORT (1883), MQTT_USER (reader),
     MQTT_PASSWORD (required), MQTT_TOPIC (zigbee2mqtt), RRD_DIR
-    (/var/lib/zigbee-rrd), HOLD_SECONDS (7200)
+    (/var/lib/mqtt-rrd), HOLD_SECONDS (7200)
 """
 
 import argparse
@@ -61,10 +63,10 @@ MQTT_USER = os.environ.get("MQTT_USER", "reader")
 MQTT_PASSWORD = os.environ.get("MQTT_PASSWORD")
 BASE_TOPIC = os.environ.get("MQTT_TOPIC", "zigbee2mqtt").strip("/")
 BASE_LEVELS = BASE_TOPIC.split("/")
-RRD_DIR = os.environ.get("RRD_DIR", "/var/lib/zigbee-rrd")
+RRD_DIR = os.environ.get("RRD_DIR", "/var/lib/mqtt-rrd")
 HOLD_SECONDS = int(os.environ.get("HOLD_SECONDS", "7200"))
 
-log = logging.getLogger("zigbee-rrd")
+log = logging.getLogger("mqtt-rrd")
 lock = threading.Lock()
 # path -> [value, time of last MQTT message, time of last RRD write]
 state = {}
@@ -191,7 +193,7 @@ def set_topic(topic):
 
 def parse_args(argv=None):
     p = argparse.ArgumentParser(
-        prog="zigbee-rrd",
+        prog="mqtt-rrd",
         description="Log Zigbee2MQTT sensor values into RRD files. "
                     "Defaults come from the environment; MQTT_PASSWORD must be set there.")
     p.add_argument("--mqtt-host", default=MQTT_HOST)
@@ -222,7 +224,7 @@ def main(argv=None):
     signal.signal(signal.SIGTERM, lambda *a: stop.set())
     signal.signal(signal.SIGINT, lambda *a: stop.set())
 
-    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="zigbee-rrd")
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="mqtt-rrd")
     client.username_pw_set(MQTT_USER, MQTT_PASSWORD)
     client.on_connect = on_connect
     client.on_message = on_message
