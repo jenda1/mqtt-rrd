@@ -43,6 +43,10 @@ ssh -p 44 10.13.0.1              # then on the host:
 sudo bash ~/mqtt-rrd-pkg/install.sh
 ```
 
+Alternatively, with a checkout of this repository on the host (and `uv` there):
+`uv build && sudo bash deploy/install.sh` (or `deploy/migrate-from-zigbee-rrd.sh`);
+the scripts take the newest wheel from next to themselves or from `../dist/`.
+
 Host settings are kept outside the package and `install.sh` never overwrites them:
 
 | file | content |

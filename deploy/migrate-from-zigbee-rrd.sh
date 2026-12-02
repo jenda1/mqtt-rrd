@@ -32,7 +32,10 @@ if [ -e /var/lib/zigbee-rrd ] && [ -e /var/lib/mqtt-rrd ]; then
 fi
 [ -f /etc/zigbee-rrd.env ] || [ -f /etc/mqtt-rrd.env ] || {
     echo "/etc/zigbee-rrd.env not found" >&2; exit 1; }
-ls "$SRC"/mqtt_rrd-*.whl >/dev/null
+# The wheel: next to this script (deploy.sh copies it there) or in ../dist
+# (uv build in a checkout of the repository); the newest version wins.
+WHEEL=$(ls "$SRC"/mqtt_rrd-*.whl "$SRC"/../dist/mqtt_rrd-*.whl 2>/dev/null | sort -V | tail -n 1 || true)
+[ -n "$WHEEL" ] || { echo "no mqtt_rrd-*.whl in $SRC or $(cd "$SRC/.." && pwd)/dist: run 'uv build' first" >&2; exit 1; }
 
 trap 'echo; echo "!! migration FAILED; to go back: sudo bash $SRC/undo-migrate.sh" >&2' ERR
 
