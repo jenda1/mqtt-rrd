@@ -17,6 +17,7 @@ uv build --wheel
 WHEEL=$(ls dist/*.whl)
 tar -cf - -C dist "$(basename "$WHEEL")" -C ../deploy install.sh rollback.sh \
     migrate-from-zigbee-rrd.sh undo-migrate.sh \
-    mqtt-rrd.service mqtt-rrd-web.service nginx-mqtt-rrd.conf |
+    mqtt-rrd.service mqtt-rrd-web.service mqtt-monitor.service \
+    mqtt-monitor.toml.example nginx-mqtt-rrd.conf |
     ssh "${SSH[@]}" 'rm -rf ~/mqtt-rrd-pkg && mkdir ~/mqtt-rrd-pkg && tar -C ~/mqtt-rrd-pkg -xf - && ls -l ~/mqtt-rrd-pkg'
 echo "copied to ~/mqtt-rrd-pkg/ on the host (see the comment at the top of this script)"

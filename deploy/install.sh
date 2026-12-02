@@ -41,12 +41,13 @@ getent passwd mqtt-rrd >/dev/null || \
             --shell /usr/sbin/nologin mqtt-rrd
 
 echo "== venv $VENV"
-systemctl stop mqtt-rrd-web.service mqtt-rrd.service 2>/dev/null || true
+systemctl stop mqtt-monitor.service mqtt-rrd-web.service mqtt-rrd.service 2>/dev/null || true
 rm -rf "$VENV"
 python3 -m venv --without-pip --system-site-packages "$VENV"
 "$VENV/bin/python" -m installer "$WHEEL"
 "$VENV/bin/mqtt-rrd" --version
 "$VENV/bin/mqtt-rrd-web" --version
+"$VENV/bin/mqtt-monitor" --version
 "$VENV/bin/python" -c 'import paho.mqtt.client, rrdtool'
 
 echo "== services"
@@ -55,6 +56,25 @@ install -m 644 "$SRC/mqtt-rrd-web.service" "$UNITS/mqtt-rrd-web.service"
 systemctl daemon-reload
 systemctl enable mqtt-rrd.service mqtt-rrd-web.service
 systemctl restart mqtt-rrd.service mqtt-rrd-web.service
+
+echo "== monitor (mqtt-monitor)"
+install -m 644 "$SRC/mqtt-monitor.service" "$UNITS/mqtt-monitor.service"
+DROPIN=$UNITS/mqtt-monitor.service.d
+if getent group i2c >/dev/null; then
+    # PiPower HAT & co.: the I2C device nodes belong to group i2c
+    install -d "$DROPIN"
+    printf '[Service]\nSupplementaryGroups=i2c\nDeviceAllow=char-i2c rw\n' > "$DROPIN/i2c.conf"
+fi
+install -m 644 "$SRC/mqtt-monitor.toml.example" /etc/mqtt-monitor.toml.example
+systemctl daemon-reload
+if [ -f /etc/mqtt-monitor.toml ]; then
+    systemctl enable mqtt-monitor.service
+    systemctl restart mqtt-monitor.service
+else
+    systemctl disable mqtt-monitor.service 2>/dev/null || true
+    echo "   not configured: copy /etc/mqtt-monitor.toml.example to"
+    echo "   /etc/mqtt-monitor.toml (password in /etc/mqtt-monitor.env) and rerun"
+fi
 
 if [ -f "$SNIPPET" ] && ! cmp -s "$SRC/nginx-mqtt-rrd.conf" "$SNIPPET"; then
     echo "== nginx snippet changed"
@@ -65,8 +85,8 @@ if [ -f "$SNIPPET" ] && ! cmp -s "$SRC/nginx-mqtt-rrd.conf" "$SNIPPET"; then
 fi
 
 sleep 3
-systemctl --no-pager status mqtt-rrd.service mqtt-rrd-web.service | grep -E '●|Active:' || true
-journalctl -u mqtt-rrd -n 5 --no-pager
+systemctl --no-pager status mqtt-rrd.service mqtt-rrd-web.service mqtt-monitor.service | grep -E '●|Active:' || true
+journalctl -u mqtt-rrd -u mqtt-monitor -n 6 --no-pager
 PORT=$(sed -n 's/^PORT=//p' /etc/mqtt-rrd-web.env 2>/dev/null || true); PORT=${PORT:-8081}
 curl -fsS -o /dev/null -w "local /api/sensors -> %{http_code}\n" "http://127.0.0.1:$PORT/api/sensors" || true
 if [ -f "$SNIPPET" ]; then

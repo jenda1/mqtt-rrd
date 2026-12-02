@@ -1,0 +1,39 @@
+[Unit]
+Description=Monitor of local inputs (network, system, PiPower HAT, ...) publishing to MQTT
+After=network-online.target wg-quick@wg0.service mosquitto.service
+Wants=network-online.target
+ConditionPathExists=/etc/mqtt-monitor.toml
+
+[Service]
+Type=simple
+DynamicUser=yes
+# MQTT_PASSWORD=...
+EnvironmentFile=-/etc/mqtt-monitor.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/opt/mqtt-rrd/bin/mqtt-monitor -c /etc/mqtt-monitor.toml
+Restart=on-failure
+RestartSec=10
+
+# Reads /proc and /sys only. Device access (the PiPower HAT's /dev/i2c-N) is
+# granted by install.sh in a drop-in when the host has an "i2c" group.
+DevicePolicy=closed
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

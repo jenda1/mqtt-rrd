@@ -10,6 +10,9 @@ that publishes the same shape is logged too:
 MQTT_TOPIC may contain "+" levels, e.g. "+/zigbee2mqtt" on a master broker
 that bridges several sites (malina/zigbee2mqtt/...). The levels matched by
 "+" become leading directories: $RRD_DIR/<site>/<device>/<field>.rrd.
+Several base topics are separated by spaces or commas, e.g.
+"zigbee2mqtt malina/sensors" to also store what mqtt-monitor publishes; devices
+of all base topics share one directory level, so their names should differ.
 
 Sensors (e.g. Zigbee) report irregularly (on change, or roughly hourly), so the last
 value of each field is held and written again every minute ("sample and
@@ -61,8 +64,8 @@ MQTT_HOST = os.environ.get("MQTT_HOST", "localhost")
 MQTT_PORT = int(os.environ.get("MQTT_PORT", "1883"))
 MQTT_USER = os.environ.get("MQTT_USER", "reader")
 MQTT_PASSWORD = os.environ.get("MQTT_PASSWORD")
-BASE_TOPIC = os.environ.get("MQTT_TOPIC", "zigbee2mqtt").strip("/")
-BASE_LEVELS = BASE_TOPIC.split("/")
+BASE_TOPICS = []   # set by set_topic()
+BASE_LEVELS = []
 RRD_DIR = os.environ.get("RRD_DIR", "/var/lib/mqtt-rrd")
 HOLD_SECONDS = int(os.environ.get("HOLD_SECONDS", "7200"))
 
@@ -88,17 +91,20 @@ def rrd_path(prefix, device, field):
 
 
 def split_topic(topic):
-    """Match topic against BASE_TOPIC; return (wildcard levels, rest) or None."""
+    """Match topic against the base topics; return (wildcard levels, rest) or None."""
     levels = topic.split("/")
-    if len(levels) <= len(BASE_LEVELS):
-        return None
-    prefix = []
-    for want, got in zip(BASE_LEVELS, levels):
-        if want == "+":
-            prefix.append(got)
-        elif want != got:
-            return None
-    return prefix, "/".join(levels[len(BASE_LEVELS):])
+    for base in BASE_LEVELS:
+        if len(levels) <= len(base):
+            continue
+        prefix = []
+        for want, got in zip(base, levels):
+            if want == "+":
+                prefix.append(got)
+            elif want != got:
+                break
+        else:
+            return prefix, "/".join(levels[len(base):])
+    return None
 
 
 def ensure_rrd(path):
@@ -151,7 +157,8 @@ def on_connect(client, userdata, flags, reason_code, properties):
         log.error("MQTT connect failed: %s", reason_code)
         return
     log.info("connected to %s:%d", MQTT_HOST, MQTT_PORT)
-    client.subscribe(BASE_TOPIC + "/#")
+    for base in BASE_TOPICS:
+        client.subscribe(base + "/#")
 
 
 def on_message(client, userdata, msg):
@@ -186,9 +193,13 @@ def on_message(client, userdata, msg):
 
 
 def set_topic(topic):
-    global BASE_TOPIC, BASE_LEVELS
-    BASE_TOPIC = topic.strip("/")
-    BASE_LEVELS = BASE_TOPIC.split("/")
+    """Set the base topic(s) from a space/comma separated string."""
+    global BASE_TOPICS, BASE_LEVELS
+    BASE_TOPICS = [t.strip("/") for t in re.split(r"[\s,]+", topic) if t.strip("/")]
+    BASE_LEVELS = [t.split("/") for t in BASE_TOPICS]
+
+
+set_topic(os.environ.get("MQTT_TOPIC", "zigbee2mqtt"))
 
 
 def parse_args(argv=None):
@@ -199,8 +210,9 @@ def parse_args(argv=None):
     p.add_argument("--mqtt-host", default=MQTT_HOST)
     p.add_argument("--mqtt-port", type=int, default=MQTT_PORT)
     p.add_argument("--mqtt-user", default=MQTT_USER)
-    p.add_argument("--topic", default=BASE_TOPIC,
-                   help='base topic, "+" levels allowed (default: %(default)s)')
+    p.add_argument("--topic", default=" ".join(BASE_TOPICS),
+                   help='base topic(s), space/comma separated, "+" levels allowed '
+                        '(default: %(default)s)')
     p.add_argument("--rrd-dir", default=RRD_DIR, help="(default: %(default)s)")
     p.add_argument("--hold-seconds", type=int, default=HOLD_SECONDS,
                    help="(default: %(default)s)")

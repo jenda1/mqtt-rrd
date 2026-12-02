@@ -1,0 +1,31 @@
+# /etc/mqtt-monitor.toml — sources read by mqtt-monitor and published
+# to MQTT as <topic>/<device> (JSON). Try it without MQTT:
+#     /opt/mqtt-rrd/bin/mqtt-monitor -c /etc/mqtt-monitor.toml --once
+# The MQTT password goes to /etc/mqtt-monitor.env as MQTT_PASSWORD=...
+
+interval = 60                   # default seconds between reads of a source
+
+[mqtt]
+host = "localhost"
+port = 1883
+user = "monitor"                # needs write access to <topic>/#
+# Default, like Zigbee2MQTT's data on the master broker (<site>/zigbee2mqtt):
+# {hostname} is the short host name, so malina publishes malina/sensors/<device>.
+# mqtt-rrd's MQTT_TOPIC must include it (malina: "zigbee2mqtt malina/sensors").
+topic = "{hostname}/sensors"
+
+[sources.system]                # load, cpu_temp, mem_used, disk_used
+# disks = ["/", "/var"]
+
+[sources.net]                   # rx/tx Mbit/s, packets/s, errors, up — one device per interface
+interfaces = ["eth0", "br-lan", "wg0"]
+
+[sources.pipower5]              # PiPower 5 HAT (malina only): voltages, currents, battery
+interval = 30
+
+# Anything else: a command printing a JSON object ({"field": value} or
+# {"device": {...}, ...}). No shell is involved.
+# [sources.boiler]
+# type = "command"
+# command = ["/usr/local/bin/boiler-status", "--json"]
+# interval = 300

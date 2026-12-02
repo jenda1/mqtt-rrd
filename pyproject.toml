@@ -16,6 +16,14 @@ dependencies = [
 [project.scripts]
 mqtt-rrd = "mqtt_rrd.logger:main"
 mqtt-rrd-web = "mqtt_rrd.web:main"
+mqtt-monitor = "mqtt_rrd.monitor:main"
+
+# Source types for mqtt-monitor. Other packages can add their own here.
+[project.entry-points."mqtt_rrd.sources"]
+net = "mqtt_rrd.sources.net:Net"
+system = "mqtt_rrd.sources.system:System"
+pipower5 = "mqtt_rrd.sources.pipower5:PiPower5"
+command = "mqtt_rrd.sources.command:Command"
 
 [dependency-groups]
 dev = ["pytest>=8"]

@@ -95,8 +95,22 @@ const FIELDS = {
   current: ["Proud", "A", 2], voltage: ["Napětí", "V", 0],
   state: ["Zapnuto", "", 0], contact: ["Kontakt", "", 0], occupancy: ["Pohyb", "", 0],
   battery: ["Baterie", "%", 0, "diag"], linkquality: ["Signál (LQI)", "", 0, "diag"],
+  // mqtt-monitor: net
+  rx_mbps: ["Příjem", "Mbit/s", 2], tx_mbps: ["Odesílání", "Mbit/s", 2],
+  rx_pps: ["Příjem paketů", "/s", 0, "diag"], tx_pps: ["Odesílání paketů", "/s", 0, "diag"],
+  errors: ["Chyby / zahozené pakety", "", 0, "diag"], up: ["Linka", "", 0, "diag"],
+  // system
+  load: ["Zátěž (load 1 min)", "", 2], cpu_temp: ["Teplota CPU", "°C", 1],
+  mem_used: ["Paměť", "%", 0], disk_used: ["Disk", "%", 0],
+  // pipower5
+  battery_level: ["Baterie", "%", 0], battery_voltage: ["Napětí baterie", "V", 2],
+  battery_current: ["Proud baterie", "A", 2], input_voltage: ["Napětí vstupu", "V", 2],
+  input_current: ["Proud vstupu", "A", 2], output_voltage: ["Napětí výstupu", "V", 2],
+  output_current: ["Proud výstupu", "A", 2], on_battery: ["Na baterii", "", 0],
+  input_plugged: ["Napájení připojeno", "", 0, "diag"], charging: ["Nabíjí", "", 0, "diag"],
 };
-const BINARY = new Set(["state", "contact", "occupancy", "water_leak", "tamper"]);
+const BINARY = new Set(["state", "contact", "occupancy", "water_leak", "tamper",
+                        "up", "on_battery", "input_plugged", "charging"]);
 const STALE = 7200;  // = mqtt-rrd HOLD_SECONDS
 const RANGES = [["6h", 6*3600], ["24h", 86400], ["7d", 7*86400], ["30d", 30*86400],
                 ["1r", 365*86400], ["5r", 5*365*86400]];

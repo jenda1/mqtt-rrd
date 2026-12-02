@@ -12,10 +12,48 @@ MQTT → RRD logger with a small read-only web interface.
   (`/api/sensors`, `/api/data`) over those files. It uses relative URLs, so it
   also works behind a reverse proxy under a subpath (`/mqtt/`).
 
-Both are configured from the environment (see the module docstrings in
+* `mqtt-monitor` reads local inputs through pluggable **sources** and
+  publishes them to MQTT in the same shape, so `mqtt-rrd` logs them like any
+  sensor (see *Monitor* below).
+
+`mqtt-rrd` and `mqtt-rrd-web` are configured from the environment (see the module docstrings in
 `src/mqtt_rrd/`); command-line options override it, `--help` lists them.
 
 Until 2026-12 the project was called **zigbee-rrd**; see *Migration* below.
+
+## Monitor
+
+`mqtt-monitor -c /etc/mqtt-monitor.toml` (example:
+`deploy/mqtt-monitor.toml.example`) reads each configured source every
+`interval` seconds and publishes `<topic>/<device>` (JSON object) plus
+`<topic>/bridge/state` online/offline. The default topic is
+`{hostname}/sensors`, e.g. `malina/sensors/net-eth0`, in line with how the
+Zigbee2MQTT data appears on the master broker (`malina/zigbee2mqtt/...`). `--once` prints one
+reading as JSON without MQTT, `--list-sources` lists the source types.
+
+| type | devices / fields |
+|---|---|
+| `system` | `system`: `load`, `cpu_temp`, `mem_used` %, `disk_used` % |
+| `net` | `net-<iface>`: `rx_mbps`, `tx_mbps`, `rx_pps`, `tx_pps`, `errors`, `up` |
+| `pipower5` | `pipower5`: input/output/battery voltage (V) and current (A), `battery_level` %, `on_battery`, `input_plugged`, `charging` |
+| `command` | whatever a command prints as a JSON object |
+
+A new source is a class with `read() -> {device: {field: value}}` (see
+`src/mqtt_rrd/sources/__init__.py`). Built-ins are registered as entry points
+in the group `mqtt_rrd.sources`; another package can add its own the same way,
+or the config can name a class directly (`type = "mymodule:MySource"`).
+A failing source is logged once (and again when it recovers) and skipped; the
+others keep running.
+
+For the logger to store the monitor's data, its `MQTT_TOPIC` must include the
+monitor's topic, e.g. on malina `MQTT_TOPIC=zigbee2mqtt malina/sensors` (several
+base topics are separated by spaces or commas). The monitor's MQTT user needs
+write access to `malina/sensors/#`, and the logger's user read access. The
+bridge to gyarab forwards it unchanged (`topic malina/sensors/# out 1` in the
+bridge config; gyarab's `malina` user may already write `malina/#`), and
+gyarab's logger with `MQTT_TOPIC=+/zigbee2mqtt +/sensors` stores it as
+`malina/<device>`, next to the Zigbee devices. A monitor on gyarab itself
+publishes `gyarab/sensors/...` straight to its broker.
 
 ## Development
 
@@ -51,6 +89,8 @@ Host settings are kept outside the package and `install.sh` never overwrites the
 
 | file | content |
 |---|---|
+| `/etc/mqtt-monitor.toml` | monitor config; without it the monitor service stays disabled (`install.sh` puts an `.example` next to it) |
+| `/etc/mqtt-monitor.env` | `MQTT_PASSWORD` of the monitor's MQTT user |
 | `/etc/mqtt-rrd.env` (root:mqtt-rrd 640) | `MQTT_HOST`, `MQTT_USER`, `MQTT_PASSWORD`, `MQTT_TOPIC` (gyarab: `+/zigbee2mqtt`) |
 | `/etc/mqtt-rrd-web.env` | `LISTEN`, `PORT` (gyarab: `LISTEN=127.0.0.1` behind nginx) |
 

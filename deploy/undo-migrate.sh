@@ -10,8 +10,9 @@ BK=${1:-$(ls /root/zigbee-rrd-before-mqtt-rrd-*.tgz 2>/dev/null | sort | tail -n
 [ -f "$BK" ] || { echo "no backup /root/zigbee-rrd-before-mqtt-rrd-*.tgz found" >&2; exit 1; }
 echo "== restoring from $BK"
 
-systemctl disable --now mqtt-rrd-web.service mqtt-rrd.service 2>/dev/null || true
-rm -f "$UNITS/mqtt-rrd.service" "$UNITS/mqtt-rrd-web.service"
+systemctl disable --now mqtt-monitor.service mqtt-rrd-web.service mqtt-rrd.service 2>/dev/null || true
+rm -f "$UNITS/mqtt-rrd.service" "$UNITS/mqtt-rrd-web.service" "$UNITS/mqtt-monitor.service"
+rm -rf "$UNITS/mqtt-monitor.service.d"
 rm -rf /opt/mqtt-rrd
 
 if getent passwd mqtt-rrd >/dev/null && ! getent passwd zigbee-rrd >/dev/null; then
