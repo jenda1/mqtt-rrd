@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zigbee senzory</title>
+<link rel="stylesheet" href="static/uPlot.min.css">
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f4f4f2; --surface: #fcfcfb; --border: #e2e1dc;
+  --text: #0b0b0b; --text-2: #52514e; --muted: #85837d;
+  --grid: #ebeae6; --accent: #2a78d6; --warn: #b25e00;
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100;
+  --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #e34948;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --bg: #121211; --surface: #1a1a19; --border: #2e2e2b;
+    --text: #f0efec; --text-2: #c3c2b7; --muted: #8d8c84;
+    --grid: #2a2a27; --accent: #3987e5; --warn: #e09a3c;
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500;
+    --s5: #d55181; --s6: #0ca30c; --s7: #9085e9; --s8: #e66767;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { position: sticky; top: 0; z-index: 10; background: var(--bg);
+  border-bottom: 1px solid var(--border); }
+.bar { max-width: 1200px; margin: 0 auto; padding: 10px 16px;
+  display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+h1 { font-size: 17px; margin: 0; font-weight: 600; }
+.ranges { display: flex; flex-wrap: wrap; gap: 4px; }
+.ranges button, .tool { font: inherit; font-size: 13px; padding: 4px 10px;
+  border: 1px solid var(--border); border-radius: 6px; cursor: pointer;
+  background: var(--surface); color: var(--text-2); }
+.ranges button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tool { display: inline-flex; align-items: center; gap: 6px; }
+.status { margin-left: auto; color: var(--muted); font-size: 12px; }
+main { max-width: 1200px; margin: 0 auto; padding: 16px; }
+h2 { font-size: 13px; font-weight: 600; color: var(--text-2); text-transform: uppercase;
+  letter-spacing: .04em; margin: 24px 0 8px; }
+.cards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+.card h3 { margin: 0 0 6px; font-size: 14px; display: flex; align-items: center; gap: 8px; }
+.swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.card .main { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.card .main small { font-size: 15px; font-weight: 500; color: var(--text-2); margin-left: 2px; }
+.card dl { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; margin: 6px 0 0;
+  font-size: 12.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.card dt { color: var(--muted); } .card dd { margin: 0; text-align: right; }
+.age { font-size: 12px; color: var(--muted); margin-top: 6px; }
+.age.stale { color: var(--warn); font-weight: 600; }
+.chart { background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  padding: 10px 10px 4px; margin-bottom: 12px; }
+.chart h3 { margin: 0 4px 4px; font-size: 14px; font-weight: 600; }
+.chart h3 span { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 6px; }
+.chart .plot { min-height: 240px; }
+.chart .empty { color: var(--muted); padding: 40px 0; text-align: center; }
+details summary { cursor: pointer; color: var(--text-2); font-weight: 600; margin: 24px 0 8px; }
+.hint { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
+.err { color: var(--warn); }
+/* uPlot theming */
+.u-legend { color: var(--text-2); font-size: 12.5px; }
+.u-legend .u-value { font-variant-numeric: tabular-nums; color: var(--text); }
+.u-select { background: color-mix(in srgb, var(--accent) 15%, transparent); }
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <h1>Zigbee senzory</h1>
+  <div class="ranges" id="ranges"></div>
+  <label class="tool"><input type="checkbox" id="minmax" checked> min/max</label>
+  <span class="status" id="status">Načítám…</span>
+</div></header>
+<main>
+  <h2>Aktuálně</h2>
+  <div class="cards" id="cards"></div>
+  <h2>Průběh</h2>
+  <div id="charts"></div>
+  <details id="diag"><summary>Diagnostika (baterie, signál)</summary><div id="charts-diag"></div></details>
+  <p class="hint">Tažením v grafu přiblížíte, dvojklikem vrátíte zvolený rozsah.</p>
+</main>
+<script src="static/uPlot.iife.min.js"></script>
+<script>
+"use strict";
+// field -> label, unit, decimals, group. Unknown fields go to the end, *_calibration is hidden.
+const FIELDS = {
+  temperature: ["Teplota", "°C", 1], humidity: ["Vlhkost", "%", 0],
+  dew_point: ["Rosný bod", "°C", 1], vpd: ["VPD", "kPa", 2],
+  pressure: ["Tlak", "hPa", 0], co2: ["CO₂", "ppm", 0], illuminance: ["Osvětlení", "lx", 0],
+  power: ["Příkon", "W", 0], energy: ["Energie", "kWh", 2],
+  current: ["Proud", "A", 2], voltage: ["Napětí", "V", 0],
+  state: ["Zapnuto", "", 0], contact: ["Kontakt", "", 0], occupancy: ["Pohyb", "", 0],
+  battery: ["Baterie", "%", 0, "diag"], linkquality: ["Signál (LQI)", "", 0, "diag"],
+};
+const BINARY = new Set(["state", "contact", "occupancy", "water_leak", "tamper"]);
+const STALE = 7200;  // = zigbee-rrd HOLD_SECONDS
+const RANGES = [["6h", 6*3600], ["24h", 86400], ["7d", 7*86400], ["30d", 30*86400],
+                ["1r", 365*86400], ["5r", 5*365*86400]];
+const DAY = 86400;
+
+const $ = id => document.getElementById(id);
+const meta = f => FIELDS[f] || [f.replace(/_/g, " "), "", 2];
+const isHidden = f => f.endsWith("_calibration");
+let devices = [], fields = [], charts = new Map();
+let range = RANGES[1][1], zoom = null;  // zoom = [start, end] while zoomed in
+
+try { const r = +localStorage.getItem("zrw-range"); if (RANGES.some(x => x[1] === r)) range = r; } catch (e) {}
+try { $("minmax").checked = localStorage.getItem("zrw-minmax") !== "0"; } catch (e) {}
+
+function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+function color(dev) { return css("--s" + (devices.indexOf(dev) % 8 + 1)); }
+function fmt(v, f) {
+  if (v == null || Number.isNaN(v)) return "–";
+  if (BINARY.has(f)) return v >= 0.5 ? "ano" : "ne";
+  return v.toLocaleString("cs-CZ", { minimumFractionDigits: meta(f)[2], maximumFractionDigits: meta(f)[2] });
+}
+function ago(sec) {
+  if (sec < 90) return "teď";
+  if (sec < 5400) return `před ${Math.round(sec / 60)} min`;
+  if (sec < 2 * DAY) return `před ${Math.round(sec / 3600)} h`;
+  return `před ${Math.round(sec / DAY)} dny`;
+}
+
+// --- range buttons ---
+for (const [label, sec] of RANGES) {
+  const b = document.createElement("button");
+  b.textContent = label; b.dataset.sec = sec;
+  b.onclick = () => { range = sec; zoom = null;
+    try { localStorage.setItem("zrw-range", sec); } catch (e) {}
+    syncButtons(); loadCharts(); };
+  $("ranges").append(b);
+}
+function syncButtons() {
+  for (const b of $("ranges").children) b.setAttribute("aria-pressed", !zoom && +b.dataset.sec === range);
+}
+$("minmax").onchange = () => {
+  try { localStorage.setItem("zrw-minmax", $("minmax").checked ? "1" : "0"); } catch (e) {}
+  for (const c of charts.values()) c.u && (c.u.destroy(), c.u = null);
+  loadCharts();
+};
+
+// --- current values ---
+function renderCards(sensors, now) {
+  const by = new Map();
+  for (const s of sensors) {
+    if (isHidden(s.field)) continue;
+    if (!by.has(s.device)) by.set(s.device, []);
+    by.get(s.device).push(s);
+  }
+  const order = f => { const i = Object.keys(FIELDS).indexOf(f); return i < 0 ? 999 : i; };
+  $("cards").replaceChildren(...[...by].map(([dev, list]) => {
+    list.sort((a, b) => order(a.field) - order(b.field));
+    const main = list.find(s => meta(s.field)[3] !== "diag") || list[0];
+    const last = Math.max(...list.map(s => s.time)), age = now - last;
+    const card = document.createElement("div"); card.className = "card";
+    card.innerHTML = `<h3><span class="swatch"></span><span></span></h3>
+      <div class="main"></div><dl></dl><div class="age"></div>`;
+    card.querySelector(".swatch").style.background = color(dev);
+    card.querySelector("h3 span:last-child").textContent = dev;
+    const m = card.querySelector(".main");
+    m.textContent = fmt(main.value, main.field);
+    const u = document.createElement("small"); u.textContent = meta(main.field)[1]; m.append(u);
+    m.title = meta(main.field)[0];
+    const dl = card.querySelector("dl");
+    for (const s of list) {
+      if (s === main) continue;
+      const dt = document.createElement("dt"), dd = document.createElement("dd");
+      dt.textContent = meta(s.field)[0];
+      dd.textContent = fmt(s.value, s.field) + (meta(s.field)[1] && !BINARY.has(s.field) ? " " + meta(s.field)[1] : "");
+      dl.append(dt, dd);
+    }
+    const a = card.querySelector(".age");
+    a.textContent = (age > STALE ? "⚠ neaktivní, " : "") + ago(age);
+    a.title = new Date(last * 1000).toLocaleString("cs-CZ");
+    a.classList.toggle("stale", age > STALE);
+    return card;
+  }));
+}
+
+// --- charts ---
+function ensureChartBox(field) {
+  if (charts.has(field)) return charts.get(field);
+  const [label, unit] = meta(field);
+  const box = document.createElement("section"); box.className = "chart";
+  box.innerHTML = `<h3></h3><div class="plot"></div>`;
+  box.querySelector("h3").textContent = label;
+  if (unit) { const s = document.createElement("span"); s.textContent = unit; box.querySelector("h3").append(s); }
+  (meta(field)[3] === "diag" ? $("charts-diag") : $("charts")).append(box);
+  const c = { field, box, plot: box.querySelector(".plot"), u: null, sig: "" };
+  charts.set(field, c);
+  return c;
+}
+
+function window_() {
+  if (zoom) return zoom;
+  const end = Math.floor(Date.now() / 1000);
+  return [end - range, end];
+}
+
+function axisColors() {
+  return { stroke: css("--muted"), grid: { stroke: css("--grid"), width: 1 },
+           ticks: { stroke: css("--grid"), width: 1 } };
+}
+
+function buildOpts(c, d) {
+  const f = c.field, bin = BINARY.has(f), mm = $("minmax").checked && !bin;
+  const series = [{ label: "Čas", value: (u, v) => v == null ? "–" : new Date(v * 1000).toLocaleString("cs-CZ",
+                    { day: "numeric", month: "numeric", year: "2-digit", hour: "2-digit", minute: "2-digit" }) }];
+  const bands = [];
+  for (const s of d.series) {
+    const col = color(s.device);
+    const avgIdx = series.length;
+    series.push({ label: s.device, stroke: col, width: 2, points: { show: false },
+      paths: bin ? uPlot.paths.stepped({ align: 1 }) : undefined,
+      value: (u, v) => fmt(v, f) + (meta(f)[1] && !bin && v != null ? " " + meta(f)[1] : "") });
+    if (mm) {
+      for (const k of ["min", "max"])
+        series.push({ label: s.device + " " + k, stroke: "transparent", points: { show: false },
+                      _aux: avgIdx, value: (u, v) => fmt(v, f) });
+      bands.push({ series: [avgIdx + 2, avgIdx + 1], fill: col + "2e" });
+    }
+  }
+  const ax = axisColors();
+  return {
+    width: c.plot.clientWidth, height: 240, series, bands,
+    cursor: { sync: { key: "zrw" }, drag: { x: true, y: false } },
+    scales: { x: { time: true }, y: bin ? { range: [-0.05, 1.05] } : { auto: true } },
+    axes: [
+      { ...ax, values: [  // Czech-ish time ticks
+        [365 * DAY, "{YYYY}", null, null, null, null, null, null, 1],
+        [28 * DAY, "{M}/{YY}", null, null, null, null, null, null, 1],
+        [DAY, "{D}.{M}.", "\n{YYYY}", null, null, null, null, null, 1],
+        [3600, "{H}:{mm}", "\n{D}.{M}.", null, "\n{D}.{M}.", null, null, null, 1],
+        [60, "{H}:{mm}", "\n{D}.{M}.", null, "\n{D}.{M}.", null, null, null, 1],
+        [1, "{H}:{mm}:{ss}", "\n{D}.{M}.", null, null, null, null, null, 1],
+      ] },
+      { ...ax, size: 56, values: bin ? (u, t) => t.map(v => v === 1 ? "ano" : v === 0 ? "ne" : "")
+                                     : (u, t) => t.map(v => v.toLocaleString("cs-CZ")) },
+    ],
+    hooks: {
+      init: [u => {
+        // hide the min/max helper rows in the legend
+        u.series.forEach((s, i) => { if (s._aux) u.root.querySelectorAll(".u-legend .u-series")[i].style.display = "none"; });
+        u.over.addEventListener("dblclick", () => { if (zoom) { zoom = null; syncButtons(); loadCharts(); } });
+      }],
+      setSeries: [(u, i, o) => {  // toggling a device also toggles its band
+        if (u.series[i]._aux || !o || o.show == null) return;
+        for (let j = i + 1; j < u.series.length && u.series[j]._aux === i; j++)
+          if (u.series[j].show !== o.show) u.setSeries(j, { show: o.show });
+      }],
+      setSelect: [u => {
+        if (u.select.width < 5) return;
+        const a = Math.floor(u.posToVal(u.select.left, "x")), b = Math.ceil(u.posToVal(u.select.left + u.select.width, "x"));
+        u.setSelect({ width: 0, height: 0 }, false);
+        if (b - a >= 900) { zoom = [a, b]; syncButtons(); loadCharts(); }
+      }],
+    },
+  };
+}
+
+async function loadChart(c, [start, end]) {
+  const points = Math.max(200, Math.min(2000, Math.round(c.plot.clientWidth || 800)));
+  const r = await fetch(`api/data?field=${encodeURIComponent(c.field)}&start=${start}&end=${end}&points=${points}`);
+  if (!r.ok) throw new Error(`${c.field}: HTTP ${r.status}`);
+  const d = await r.json();
+  if (!d.t.length || d.series.every(s => s.avg.every(v => v == null))) {
+    c.u && (c.u.destroy(), c.u = null);
+    c.plot.innerHTML = `<div class="empty">V tomto rozsahu nejsou data.</div>`;
+    c.sig = ""; return;
+  }
+  const mm = $("minmax").checked && !BINARY.has(c.field);
+  const cols = [d.t];
+  for (const s of d.series) { cols.push(s.avg); if (mm) cols.push(s.min, s.max); }
+  const sig = d.series.map(s => s.device).join() + mm + document.documentElement.dataset.scheme;
+  if (c.u && c.sig === sig) {
+    c.u.setData(cols, false);
+    c.u.setScale("x", { min: start, max: end });
+  } else {
+    c.u && c.u.destroy();
+    c.plot.textContent = "";
+    c.u = new uPlot(buildOpts(c, d), cols, c.plot);
+    c.u.setScale("x", { min: start, max: end });
+    c.sig = sig;
+  }
+}
+
+let loading = null;
+async function loadCharts() {
+  const win = window_();
+  const run = loading = Symbol();
+  const res = await Promise.allSettled([...charts.values()].map(c => loadChart(c, win)));
+  if (run !== loading) return;
+  const bad = res.filter(r => r.status === "rejected");
+  const fmtD = t => new Date(t * 1000).toLocaleString("cs-CZ", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+  $("status").textContent = bad.length ? "Chyba načítání grafů"
+    : zoom ? `Přiblíženo ${fmtD(win[0])} – ${fmtD(win[1])}` : `Aktualizováno ${new Date().toLocaleTimeString("cs-CZ")}`;
+  $("status").classList.toggle("err", bad.length > 0);
+  bad.forEach(r => console.error(r.reason));
+}
+
+async function loadSensors() {
+  const r = await fetch("api/sensors");
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  const d = await r.json();
+  devices = [...new Set(d.sensors.map(s => s.device))].sort();
+  const known = Object.keys(FIELDS);
+  fields = [...new Set(d.sensors.map(s => s.field))].filter(f => !isHidden(f))
+    .sort((a, b) => ((known.indexOf(a) + 1) || 999) - ((known.indexOf(b) + 1) || 999) || a.localeCompare(b));
+  // keep chart order: rebuild boxes in field order (new fields get added)
+  for (const f of fields) ensureChartBox(f);
+  for (const f of fields) { const c = charts.get(f); c.box.parentNode.append(c.box); }
+  renderCards(d.sensors, d.now);
+}
+
+async function refresh() {
+  try { await loadSensors(); await loadCharts(); }
+  catch (e) { $("status").textContent = "Server nedostupný"; $("status").classList.add("err"); console.error(e); }
+}
+
+// resize
+new ResizeObserver(() => { for (const c of charts.values()) c.u && c.u.setSize({ width: c.plot.clientWidth, height: 240 }); })
+  .observe($("charts"));
+// diagnostics charts are created/sized when opened
+$("diag").addEventListener("toggle", () => {
+  for (const c of charts.values()) c.u && c.u.setSize({ width: c.plot.clientWidth || c.u.width, height: 240 });
+});
+// theme change -> rebuild charts with new colors
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", e => {
+  document.documentElement.dataset.scheme = e.matches ? "dark" : "light"; refresh();
+});
+document.documentElement.dataset.scheme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+
+syncButtons();
+refresh();
+setInterval(() => { if (!document.hidden && !zoom) refresh(); }, 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && !zoom) refresh(); });
+</script>
+</body>
+</html>

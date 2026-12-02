@@ -1,0 +1,41 @@
+[Unit]
+Description=Web interface for the Zigbee RRD data
+After=network-online.target zigbee-rrd.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+Environment=PYTHONUNBUFFERED=1
+Environment=RRD_DIR=/var/lib/zigbee-rrd
+# LISTEN / PORT per host (gyarab: LISTEN=127.0.0.1 behind nginx)
+EnvironmentFile=-/etc/zigbee-rrd-web.env
+ExecStart=/opt/zigbee-rrd/bin/zigbee-rrd-web
+Restart=on-failure
+RestartSec=5
+
+# read-only access to the RRD files is all it needs
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
