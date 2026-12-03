@@ -9,8 +9,11 @@ MQTT → RRD logger with a small read-only web interface.
   The message shape is the Zigbee2MQTT one, but anything publishing a flat
   JSON object per device is logged the same way.
 * `mqtt-rrd-web` serves a page with uPlot graphs plus a JSON API
-  (`/api/sensors`, `/api/data`) over those files. It uses relative URLs, so it
-  also works behind a reverse proxy under a subpath (`/mqtt/`).
+  (`/api/sensors`, `/api/data`) over those files. Subpages show a subset:
+  `/mqtt/malina/` one host, `/mqtt/malina/system` one device,
+  `/mqtt/malina/net` a group (`net-eth0`, `net-wg0`, ...), with breadcrumbs
+  and links one level down. It uses relative URLs (plus a `<base>` the server
+  adds on subpages), so it works behind a reverse proxy under a subpath.
 
 * `mqtt-monitor` reads local inputs through pluggable **sources** and
   publishes them to MQTT in the same shape, so `mqtt-rrd` logs them like any

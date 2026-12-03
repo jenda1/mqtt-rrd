@@ -31,7 +31,17 @@ header { position: sticky; top: 0; z-index: 10; background: var(--bg);
   border-bottom: 1px solid var(--border); }
 .bar { max-width: 1200px; margin: 0 auto; padding: 10px 16px;
   display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
-h1 { font-size: 17px; margin: 0; font-weight: 600; }
+h1 { font-size: 17px; margin: 0; font-weight: 600; display: flex; flex-wrap: wrap; gap: 2px 6px; }
+h1 a { color: inherit; text-decoration: none; }
+h1 a:hover { text-decoration: underline; }
+h1 .sep { color: var(--muted); font-weight: 400; }
+.subnav { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; }
+.subnav a { font-size: 13px; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface); color: var(--text-2); text-decoration: none; }
+.subnav a:hover { border-color: var(--accent); color: var(--accent); }
+.card h3 a { color: inherit; text-decoration: none; }
+.card h3 a:hover { text-decoration: underline; }
+.none { color: var(--muted); }
 .ranges { display: flex; flex-wrap: wrap; gap: 4px; }
 .ranges button, .tool { font: inherit; font-size: 13px; padding: 4px 10px;
   border: 1px solid var(--border); border-radius: 6px; cursor: pointer;
@@ -70,12 +80,13 @@ details summary { cursor: pointer; color: var(--text-2); font-weight: 600; margi
 </head>
 <body>
 <header><div class="bar">
-  <h1>Senzory</h1>
+  <h1 id="crumbs"><a href="./">Senzory</a></h1>
   <div class="ranges" id="ranges"></div>
   <label class="tool"><input type="checkbox" id="minmax" checked> min/max</label>
   <span class="status" id="status">Načítám…</span>
 </div></header>
 <main>
+  <nav class="subnav" id="subnav" aria-label="Podstránky"></nav>
   <h2>Aktuálně</h2>
   <div class="cards" id="cards"></div>
   <h2>Průběh</h2>
@@ -117,6 +128,18 @@ const RANGES = [["6h", 6*3600], ["24h", 86400], ["7d", 7*86400], ["30d", 30*8640
 const DAY = 86400;
 
 const $ = id => document.getElementById(id);
+// Subpage filter, set by the server: "" (everything), "malina", "malina/system", "malina/net".
+// Links are relative to <base>, which the server points at the app root.
+const FILTER = (document.querySelector('meta[name="mqtt-rrd-filter"]') || {}).content || "";
+const FQ = FILTER ? "&filter=" + encodeURIComponent(FILTER) : "";
+// Device name as shown: without the part the page is already filtered by.
+const label = dev => {
+  if (!FILTER) return dev;
+  if (dev.startsWith(FILTER + "/")) return dev.slice(FILTER.length + 1);
+  const parent = FILTER.includes("/") ? FILTER.slice(0, FILTER.lastIndexOf("/") + 1) : "";
+  return dev.startsWith(parent) ? dev.slice(parent.length) : dev;  // group page: malina/net -> net-eth0
+};
+const pageLink = (path, text) => { const a = document.createElement("a"); a.href = path; a.textContent = text; return a; };
 const meta = f => FIELDS[f] || [f.replace(/_/g, " "), "", 2];
 const isHidden = f => f.endsWith("_calibration");
 let devices = [], fields = [], charts = new Map();
@@ -174,7 +197,7 @@ function renderCards(sensors, now) {
     card.innerHTML = `<h3><span class="swatch"></span><span></span></h3>
       <div class="main"></div><dl></dl><div class="age"></div>`;
     card.querySelector(".swatch").style.background = color(dev);
-    card.querySelector("h3 span:last-child").textContent = dev;
+    card.querySelector("h3 span:last-child").replaceWith(dev === FILTER ? label(dev) : pageLink(dev, label(dev)));
     const m = card.querySelector(".main");
     m.textContent = fmt(main.value, main.field);
     const u = document.createElement("small"); u.textContent = meta(main.field)[1]; m.append(u);
@@ -228,12 +251,12 @@ function buildOpts(c, d) {
   for (const s of d.series) {
     const col = color(s.device);
     const avgIdx = series.length;
-    series.push({ label: s.device, stroke: col, width: 2, points: { show: false },
+    series.push({ label: label(s.device), stroke: col, width: 2, points: { show: false },
       paths: bin ? uPlot.paths.stepped({ align: 1 }) : undefined,
       value: (u, v) => fmt(v, f) + (meta(f)[1] && !bin && v != null ? " " + meta(f)[1] : "") });
     if (mm) {
       for (const k of ["min", "max"])
-        series.push({ label: s.device + " " + k, stroke: "transparent", points: { show: false },
+        series.push({ label: label(s.device) + " " + k, stroke: "transparent", points: { show: false },
                       _aux: avgIdx, value: (u, v) => fmt(v, f) });
       bands.push({ series: [avgIdx + 2, avgIdx + 1], fill: col + "2e" });
     }
@@ -278,7 +301,7 @@ function buildOpts(c, d) {
 
 async function loadChart(c, [start, end]) {
   const points = Math.max(200, Math.min(2000, Math.round(c.plot.clientWidth || 800)));
-  const r = await fetch(`api/data?field=${encodeURIComponent(c.field)}&start=${start}&end=${end}&points=${points}`);
+  const r = await fetch(`api/data?field=${encodeURIComponent(c.field)}&start=${start}&end=${end}&points=${points}${FQ}`);
   if (!r.ok) throw new Error(`${c.field}: HTTP ${r.status}`);
   const d = await r.json();
   if (!d.t.length || d.series.every(s => s.avg.every(v => v == null))) {
@@ -317,10 +340,11 @@ async function loadCharts() {
 }
 
 async function loadSensors() {
-  const r = await fetch("api/sensors");
+  const r = await fetch("api/sensors" + (FILTER ? "?filter=" + encodeURIComponent(FILTER) : ""));
   if (!r.ok) throw new Error("HTTP " + r.status);
   const d = await r.json();
   devices = [...new Set(d.sensors.map(s => s.device))].sort();
+  renderSubnav();
   const known = Object.keys(FIELDS);
   fields = [...new Set(d.sensors.map(s => s.field))].filter(f => !isHidden(f))
     .sort((a, b) => ((known.indexOf(a) + 1) || 999) - ((known.indexOf(b) + 1) || 999) || a.localeCompare(b));
@@ -328,6 +352,39 @@ async function loadSensors() {
   for (const f of fields) ensureChartBox(f);
   for (const f of fields) { const c = charts.get(f); c.box.parentNode.append(c.box); }
   renderCards(d.sensors, d.now);
+  if (!devices.length) {
+    const p = document.createElement("p"); p.className = "none";
+    p.append(`Pro „${FILTER}“ tu nejsou žádná data. `, pageLink("./", "Zpět na všechny senzory"));
+    $("cards").replaceChildren(p);
+  }
+}
+
+// --- navigation: breadcrumbs + links one level down ---
+function renderCrumbs() {
+  const h = $("crumbs");
+  let path = "";
+  for (const part of FILTER ? FILTER.split("/") : []) {
+    path += (path ? "/" : "") + part;
+    const sep = document.createElement("span"); sep.className = "sep"; sep.textContent = "/";
+    h.append(sep, path === FILTER ? document.createTextNode(part) : pageLink(path, part));
+  }
+  document.title = FILTER ? `${FILTER} – Senzory` : "Senzory";
+}
+function renderSubnav() {
+  // one level below the filter: sites on /, devices on /<site>; devices named
+  // <group>-<x> (net-eth0, net-wg0) also get a common <group> link
+  const pre = FILTER ? FILTER + "/" : "";
+  const links = new Map(), below = new Set();
+  for (const d of devices) {
+    if (d === FILTER) continue;
+    if (d.startsWith(pre)) { const r = d.slice(pre.length).split("/")[0]; below.add(r); links.set(pre + r, r); }
+    else links.set(d, label(d));  // a group page (malina/net): its devices
+  }
+  const groups = new Map();
+  for (const r of below) { const g = r.split("-")[0]; if (g !== r) groups.set(g, (groups.get(g) || 0) + 1); }
+  for (const [g, n] of groups) if (n > 1) links.set(pre + g, g);
+  const items = [...links].sort((a, b) => a[1].localeCompare(b[1]));
+  $("subnav").replaceChildren(...(items.length > 1 ? items.map(([p, t]) => pageLink(p, t)) : []));
 }
 
 async function refresh() {
@@ -348,6 +405,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", e => {
 });
 document.documentElement.dataset.scheme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 
+renderCrumbs();
 syncButtons();
 refresh();
 setInterval(() => { if (!document.hidden && !zoom) refresh(); }, 60000);

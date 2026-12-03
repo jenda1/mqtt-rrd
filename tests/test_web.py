@@ -72,3 +72,48 @@ def test_http(server):
     with pytest.raises(urllib.error.HTTPError) as e:
         get(server + "/api/data?field=../x")
     assert e.value.code == 400
+
+
+def test_matches():
+    assert web.matches("malina/net-eth0", "malina/net")
+    assert web.matches("malina/net-eth0", "malina")
+    assert web.matches("malina/system", "malina/system")
+    assert not web.matches("malinax/system", "malina")
+    assert not web.matches("malina/network", "malina/net")
+    assert web.parse_filter("/malina/system/") == "malina/system"
+    assert web.parse_filter("../etc") is None and web.parse_filter("a:b") is None
+
+
+def test_sensors_filtered(rrd_dir):
+    make_rrd(rrd_dir / "malina" / "net-eth0" / "rx_mbps.rrd", 1)
+    make_rrd(rrd_dir / "gyarab" / "system" / "load.rrd", 0.5)
+    devs = lambda f: sorted({s["device"] for s in web.sensors(f)})
+    assert devs("malina") == ["malina/loznice", "malina/net-eth0"]
+    assert devs("malina/net") == ["malina/net-eth0"]
+    assert devs("gyarab/system") == ["gyarab/system"]
+    now = int(time.time())
+    d = web.data("temperature", now - 7200, now, 100, "malina")
+    assert [s["device"] for s in d["series"]] == ["malina/loznice"]
+
+
+def test_subpages(server):
+    for path, base, flt in (("/", None, None), ("/malina", "./", "malina"),
+                            ("/malina/", "../", "malina"),
+                            ("/malina/loznice", "../", "malina/loznice"),
+                            ("/malina/loznice/", "../../", "malina/loznice")):
+        status, ctype, body = get(server + path)
+        html = body.decode()
+        assert status == 200 and ctype.startswith("text/html")
+        if base:
+            assert f'<base href="{base}">' in html
+            assert f'<meta name="mqtt-rrd-filter" content="{flt}">' in html
+    _, _, body = get(server + "/api/sensors?filter=malina")
+    assert {s["device"] for s in json.loads(body)["sensors"]} == {"malina/loznice"}
+    for bad in ("/api/sensors?filter=..", "/api/data?field=temperature&filter=a:b"):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            get(server + bad)
+        assert e.value.code == 400
+    for missing in ("/api/nope", "/a/b/c/d/e", "/x%3Ay"):
+        with pytest.raises(urllib.error.HTTPError) as e:
+            get(server + missing)
+        assert e.value.code == 404

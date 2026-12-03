@@ -162,11 +162,13 @@ def test_run_publishes(monkeypatch):
     monkeypatch.setattr(mqtt, "Client", FakeClient)
     monkeypatch.setenv("MQTT_PASSWORD", "pw")
     stop = threading.Event()
-    t = threading.Thread(target=monitor.run, args=(
-        [(Const("c"), 60.0)], {"user": "sensors", "topic": "sensors/"}, stop))
-    t.start()
-    stop.set()
-    t.join(5)
+
+    class StopAfterRead(Const):  # one round, then stop (no race with the loop)
+        def read(self):
+            stop.set()
+            return super().read()
+
+    monitor.run([(StopAfterRead("c"), 60.0)], {"user": "sensors", "topic": "sensors/"}, stop)
     c = FakeClient.instances[-1]
     assert c.auth == ("sensors", "pw") and c.will == ("sensors/bridge/state", "offline")
     assert ("sensors/dev", '{"x":1}') in c.published

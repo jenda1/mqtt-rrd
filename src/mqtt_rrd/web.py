@@ -6,11 +6,19 @@ may sit deeper, e.g. $RRD_DIR/<site>/<device>/<field>.rrd; it is then named
 "<site>/<device>":
 
     GET /                    the page (static/index.html in this package)
+    GET /<filter>            the same page for a subset of devices, e.g.
+                             /malina (one site), /malina/system (one device),
+                             /malina/net (malina/net-eth0, malina/net-wg0, ...)
     GET /static/<file>       uPlot JS/CSS (bundled in the package)
-    GET /api/sensors         every device/field with its last value and time
-    GET /api/data?field=temperature&start=<epoch>&end=<epoch>[&points=N]
+    GET /api/sensors[?filter=F]  every device/field with its last value and time
+    GET /api/data?field=temperature&start=<epoch>&end=<epoch>[&points=N][&filter=F]
                              all devices that have <field>, on one time axis:
                              {"t": [...], "series": [{"device", "avg", "min", "max"}]}
+
+A filter F selects device F itself, the devices below it (F/...) and the
+devices of a group named F-... (net -> net-eth0, net-wg0). The page links are
+relative and the server adds a matching <base href>, so the subpages also work
+behind a reverse proxy under a subpath.
 
 Resolution is chosen by rrdtool xport (--maxrows). While the needed step is
 below one hour and the range lies within the last year, avg/min/max are
@@ -91,9 +99,35 @@ def device_dirs():
     return out
 
 
-def sensors():
+def parse_filter(s):
+    """Validate a filter ("", "malina", "malina/system"); None if invalid."""
+    parts = [p for p in s.strip("/").split("/") if p]
+    if len(parts) > MAX_DEPTH or not all(valid(p) for p in parts):
+        return None
+    return "/".join(parts)
+
+
+def matches(device, flt):
+    return (not flt or device == flt or device.startswith(flt + "/")
+            or device.startswith(flt + "-"))
+
+
+def page(flt, path):
+    """index.html with a <base> pointing back to the app root and the filter."""
+    with open(os.path.join(STATIC_DIR, "index.html"), encoding="utf-8") as f:
+        html = f.read()
+    # The document's directory is path.count("/") levels deep; root is 1.
+    base = "../" * (path.count("/") - 1) or "./"
+    head = (f'<head>\n<base href="{base}">\n'
+            f'<meta name="mqtt-rrd-filter" content="{flt}">')
+    return html.replace("<head>", head, 1)
+
+
+def sensors(flt=""):
     out = []
     for device in device_dirs():
+        if not matches(device, flt):
+            continue
         ddir = os.path.join(RRD_DIR, *device.split("/"))
         for fname in sorted(os.listdir(ddir)):
             field, ext = os.path.splitext(fname)
@@ -114,8 +148,9 @@ def sensors():
     return out
 
 
-def data(field, start, end, points):
-    devices = [d for d in device_dirs() if os.path.isfile(rrd_file(d, field))]
+def data(field, start, end, points, flt=""):
+    devices = [d for d in device_dirs()
+               if matches(d, flt) and os.path.isfile(rrd_file(d, field))]
     if not devices:
         return {"t": [], "series": []}
     now = time.time()
@@ -189,10 +224,7 @@ class Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         q = {k: v[-1] for k, v in parse_qs(url.query).items()}
         try:
-            if url.path == "/":
-                with open(os.path.join(STATIC_DIR, "index.html"), "rb") as f:
-                    self.send(HTTPStatus.OK, f.read(), "text/html; charset=utf-8")
-            elif url.path.startswith("/static/"):
+            if url.path.startswith("/static/"):
                 name = url.path[len("/static/"):]
                 if name not in STATIC:
                     return self.error(HTTPStatus.NOT_FOUND, "not found")
@@ -200,11 +232,19 @@ class Handler(BaseHTTPRequestHandler):
                     self.send(HTTPStatus.OK, f.read(), STATIC[name],
                               cache="public, max-age=86400")
             elif url.path == "/api/sensors":
-                self.json({"now": int(time.time()), "sensors": sensors()})
+                flt = parse_filter(q.get("filter", ""))
+                if flt is None:
+                    return self.error(HTTPStatus.BAD_REQUEST, "bad filter")
+                self.json({"now": int(time.time()), "sensors": sensors(flt)})
             elif url.path == "/api/data":
                 self.api_data(q)
-            else:
+            elif url.path.startswith("/api/"):
                 self.error(HTTPStatus.NOT_FOUND, "not found")
+            else:
+                flt = parse_filter(url.path)
+                if flt is None:
+                    return self.error(HTTPStatus.NOT_FOUND, "not found")
+                self.send(HTTPStatus.OK, page(flt, url.path), "text/html; charset=utf-8")
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception:
@@ -215,6 +255,9 @@ class Handler(BaseHTTPRequestHandler):
         field = q.get("field", "")
         if not valid(field):
             return self.error(HTTPStatus.BAD_REQUEST, "bad field")
+        flt = parse_filter(q.get("filter", ""))
+        if flt is None:
+            return self.error(HTTPStatus.BAD_REQUEST, "bad filter")
         now = int(time.time())
         try:
             end = int(q.get("end", now))
@@ -227,7 +270,7 @@ class Handler(BaseHTTPRequestHandler):
         points = max(10, min(points, 5000))
         if end - start < 600:
             return self.error(HTTPStatus.BAD_REQUEST, "range too short")
-        self.json(data(field, start, end, points))
+        self.json(data(field, start, end, points, flt))
 
 
 def parse_args(argv=None):
